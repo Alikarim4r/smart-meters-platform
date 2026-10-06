@@ -1,15 +1,13 @@
 #!/usr/bin/env bash
 # Build the three Smart Meters zero-state Android App Bundles.
 # This script is deliberately fail-closed: it never sources .env.local and it
-# refuses staging/Daily Checklists backends or missing production signing keys.
+# requires an exact allowlisted Production Supabase project plus release signing.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ENV_FILE="${ZERO_STATE_ENV_FILE:-$ROOT/.env.production.local}"
 VERSION_NAME="1.0.0"
 VERSION_CODE="11"
-SMART_METERS_STAGING_REF="iqcxgtpcfhoapnklxdyl"
-DAILY_CHECKLISTS_REF="xhdpyiklhouqwrtdwztn"
 
 if [[ ! -f "$ENV_FILE" ]]; then
   echo "Missing production environment file: $ENV_FILE" >&2
@@ -30,18 +28,48 @@ if [[ "${APP_ENV:-}" != "production" ]]; then
   echo "APP_ENV must be exactly production for a zero-state release." >&2
   exit 1
 fi
-if [[ "$SUPABASE_URL" == *"$SMART_METERS_STAGING_REF"* ]]; then
-  echo "Refusing zero-state release: SUPABASE_URL points to Smart Meters staging." >&2
+if [[ -z "${SMART_METERS_PRODUCTION_PROJECT_REF:-}" ]]; then
+  echo "SMART_METERS_PRODUCTION_PROJECT_REF is required for Production." >&2
   exit 1
 fi
-if [[ "$SUPABASE_URL" == *"$DAILY_CHECKLISTS_REF"* ]]; then
-  echo "Refusing zero-state release: SUPABASE_URL points to Daily Checklists." >&2
-  exit 1
-fi
-if [[ "$SUPABASE_URL" == *"YOUR_PRODUCTION_PROJECT"* ]]; then
-  echo "Refusing placeholder Production URL." >&2
-  exit 1
-fi
+
+python3 - "$SUPABASE_URL" "$SMART_METERS_PRODUCTION_PROJECT_REF" <<'PY'
+import re
+import sys
+from urllib.parse import urlparse
+
+url = sys.argv[1].strip()
+expected = sys.argv[2].strip().lower()
+known_nonprod = {
+    "iqcxgtpcfhoapnklxdyl",
+    "xhdpyiklhouqwrtdwztn",
+}
+
+if not re.fullmatch(r"[a-z0-9]{20}", expected):
+    raise SystemExit(
+        "Refusing zero-state release: invalid SMART_METERS_PRODUCTION_PROJECT_REF."
+    )
+if expected in known_nonprod:
+    raise SystemExit(
+        "Refusing zero-state release: a known non-production project is allowlisted."
+    )
+
+parsed = urlparse(url)
+host = (parsed.hostname or "").lower()
+expected_host = f"{expected}.supabase.co"
+if (
+    parsed.scheme.lower() != "https"
+    or parsed.username is not None
+    or parsed.password is not None
+    or parsed.query
+    or parsed.fragment
+    or host != expected_host
+):
+    raise SystemExit(
+        "Refusing zero-state release: SUPABASE_URL does not match the exact "
+        "allowlisted Production Supabase project."
+    )
+PY
 
 python3 "$ROOT/scripts/check_zero_state_release.py"
 
@@ -67,6 +95,7 @@ for app in "${APPS[@]}"; do
     --build-number="$VERSION_CODE" \
     --dart-define=SUPABASE_URL="$SUPABASE_URL" \
     --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
+    --dart-define=SMART_METERS_PRODUCTION_PROJECT_REF="$SMART_METERS_PRODUCTION_PROJECT_REF" \
     --dart-define=APP_ENV=production
   src="build/app/outputs/bundle/release/app-release.aab"
   dst="$OUT/$app-$VERSION_NAME+$VERSION_CODE.aab"
