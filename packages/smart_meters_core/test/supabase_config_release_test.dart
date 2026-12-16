@@ -88,4 +88,74 @@ void main() {
     );
     expect(() => config.validate(env: AppEnv.production), throwsStateError);
   });
+
+  group('self-hosted production allowlist', () {
+    const selfHosted = 'https://meters.example.com/sb';
+
+    test('accepts the exact allowlisted self-hosted URL', () {
+      const config = SupabaseConfig(
+        url: 'https://METERS.example.com/sb/',
+        anonKey: anonKey,
+        productionSupabaseUrl: selfHosted,
+      );
+      expect(() => config.validate(env: AppEnv.production), returnsNormally);
+    });
+
+    test('rejects a different host or path', () {
+      for (final url in [
+        'https://other.example.com/sb',
+        'https://meters.example.com',
+        'https://meters.example.com/sb/extra',
+      ]) {
+        final config = SupabaseConfig(
+          url: url,
+          anonKey: anonKey,
+          productionSupabaseUrl: selfHosted,
+        );
+        expect(
+          () => config.validate(env: AppEnv.production),
+          throwsStateError,
+          reason: url,
+        );
+      }
+    });
+
+    test('rejects plain HTTP, credentials, query and odd ports', () {
+      for (final url in [
+        'http://meters.example.com/sb',
+        'https://user@meters.example.com/sb',
+        'https://meters.example.com/sb?x=1',
+        'https://meters.example.com:8443/sb',
+      ]) {
+        final config = SupabaseConfig(
+          url: url,
+          anonKey: anonKey,
+          productionSupabaseUrl: selfHosted,
+        );
+        expect(
+          () => config.validate(env: AppEnv.production),
+          throwsStateError,
+          reason: url,
+        );
+      }
+    });
+
+    test('cannot allowlist a hosted supabase.co project this way', () {
+      const config = SupabaseConfig(
+        url: 'https://abcdefghijklmnopqrst.supabase.co',
+        anonKey: anonKey,
+        productionSupabaseUrl: 'https://abcdefghijklmnopqrst.supabase.co',
+      );
+      expect(() => config.validate(env: AppEnv.production), throwsStateError);
+    });
+
+    test('an invalid allowlist value fails closed', () {
+      const config = SupabaseConfig(
+        url: 'http://meters.example.com/sb',
+        anonKey: anonKey,
+        productionSupabaseUrl: 'http://meters.example.com/sb',
+      );
+      expect(() => config.validate(env: AppEnv.production), throwsStateError);
+    });
+  });
 }

@@ -13,6 +13,7 @@ class SupabaseConfig {
     required this.url,
     required this.anonKey,
     this.productionProjectRef = '',
+    this.productionSupabaseUrl = '',
   });
 
   /// Verified non-production project refs that must never back a Production
@@ -27,11 +28,20 @@ class SupabaseConfig {
   /// Supabase project ref; an empty value fails closed.
   final String productionProjectRef;
 
+  /// Explicit Production allowlist for a self-hosted Supabase API, for
+  /// example `https://meters.example.com/sb`. When set, Production must use
+  /// exactly this HTTPS base URL. It cannot name a hosted `*.supabase.co`
+  /// project; those keep using [productionProjectRef].
+  final String productionSupabaseUrl;
+
   static const SupabaseConfig fromEnvironment = SupabaseConfig(
     url: String.fromEnvironment('SUPABASE_URL'),
     anonKey: String.fromEnvironment('SUPABASE_ANON_KEY'),
     productionProjectRef: String.fromEnvironment(
       'SMART_METERS_PRODUCTION_PROJECT_REF',
+    ),
+    productionSupabaseUrl: String.fromEnvironment(
+      'SMART_METERS_PRODUCTION_SUPABASE_URL',
     ),
   );
 
@@ -74,6 +84,11 @@ class SupabaseConfig {
     final effectiveEnv = env ?? AppEnv.current;
     if (!effectiveEnv.isProduction) return;
 
+    if (productionSupabaseUrl.trim().isNotEmpty) {
+      _validateSelfHostedProduction();
+      return;
+    }
+
     final expectedRef = productionProjectRef.trim().toLowerCase();
     final validRef = RegExp(r'^[a-z0-9]{20}$').hasMatch(expectedRef);
     if (!validRef) {
@@ -96,6 +111,48 @@ class SupabaseConfig {
       throw StateError(
         'Production Smart Meters builds must use the explicitly allowlisted '
         'Supabase Production project.',
+      );
+    }
+  }
+
+  static String? _canonicalSelfHostedUrl(String raw) {
+    final uri = Uri.tryParse(raw.trim());
+    if (uri == null ||
+        uri.scheme.toLowerCase() != 'https' ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        (uri.hasPort && uri.port != 443)) {
+      return null;
+    }
+    final host = uri.host.toLowerCase();
+    if (host == 'supabase.co' || host.endsWith('.supabase.co')) return null;
+    var path = uri.path;
+    while (path.endsWith('/')) {
+      path = path.substring(0, path.length - 1);
+    }
+    return 'https://$host$path';
+  }
+
+  void _validateSelfHostedProduction() {
+    final expected = _canonicalSelfHostedUrl(productionSupabaseUrl);
+    if (expected == null) {
+      throw StateError(
+        'SMART_METERS_PRODUCTION_SUPABASE_URL must be an HTTPS self-hosted '
+        'Supabase base URL.',
+      );
+    }
+    if (pointsToSmartMetersStaging || pointsToDailyChecklists) {
+      throw StateError(
+        'Production Smart Meters builds must not use a known non-production '
+        'Supabase project.',
+      );
+    }
+    if (_canonicalSelfHostedUrl(url) != expected) {
+      throw StateError(
+        'Production Smart Meters builds must use the explicitly allowlisted '
+        'self-hosted Supabase URL.',
       );
     }
   }
