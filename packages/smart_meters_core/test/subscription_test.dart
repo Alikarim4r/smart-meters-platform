@@ -18,6 +18,17 @@ void main() {
     expect(s.hasFeature('conservation_mv'), isTrue);
     expect(s.hasFeature('automation'), isFalse);
   });
+  test('malformed feature maps grant no features and preserve server access', () {
+    for (final value in [true, ['automation'], {1: true, 'automation': true}]) {
+      final s = OrganizationSubscription.fromRpc('org', {
+        'plan': 'professional', 'status': 'active', 'has_access': true,
+        'features': value,
+      });
+      expect(s.hasAccess, isTrue);
+      expect(s.hasFeature('automation'), isFalse);
+      expect(s.features, isEmpty);
+    }
+  });
   test('unknown status fails to trialing but access stays server-owned', () {
     final s = OrganizationSubscription.fromRpc('org', {
       'plan': 'starter',
