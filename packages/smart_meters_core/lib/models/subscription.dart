@@ -49,8 +49,15 @@ class OrganizationSubscription {
     maxMeters: (json['max_meters'] as num?)?.toInt() ?? 0,
     currentPeriodEnd: DateTime.tryParse('${json['current_period_end'] ?? ''}'),
     gracePeriodEnd: DateTime.tryParse('${json['grace_period_end'] ?? ''}'),
-    features: Map<String, dynamic>.from(json['features'] as Map? ?? const {}),
+    features: _parseFeatures(json['features']),
   );
+  static Map<String, dynamic> _parseFeatures(Object? value) {
+    if (value is! Map || value.keys.any((key) => key is! String)) {
+      return const {};
+    }
+    return Map<String, dynamic>.from(value);
+  }
+
   static SubscriptionStatus _status(String? v) => switch (v) {
     'active' => SubscriptionStatus.active,
     'past_due' => SubscriptionStatus.pastDue,
