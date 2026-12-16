@@ -5,6 +5,10 @@ on:
   push:
     branches: [main, master]
 
+env:
+  # Same Flutter as daily-checklists CI and the Mac this code is built on.
+  FLUTTER_VERSION: 3.44.2
+
 jobs:
   analyze-test:
     runs-on: ubuntu-latest
@@ -19,6 +23,7 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
 
