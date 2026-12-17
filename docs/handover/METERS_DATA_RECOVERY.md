@@ -28,4 +28,15 @@ The hosted Supabase project that served production was deleted. No live copy rem
 ## Known gaps
 - Photo files: the dump holds 7 storage object records (4 reading photos) but not the files themselves. Those images are not recoverable from these sources.
 - The database has no `supabase_migrations.schema_migrations` table, so the Supabase CLI cannot see which migrations ran. Applied state is: 001–055 from the dump, then 056 to `20261006115344` applied on 2026-12-17.
-- The domain still serves the old web build. Switching it to this database (HTTPS route to the private API, rebuilt web app with the new URL and public key) needs the owner's approval.
+- Password-reset and invite email: the stack has no mail provider yet, so these emails are not sent. It needs a free-tier mail key from the owner, placed on the server without passing through chat or Git.
+- Google Play subscription checks: `google-play-verify` is now served (see below) but fails closed until a Play service-account key is placed in `functions.secrets.env` on the server.
+
+## Domain switch and API route (2026-12-17, owner approved)
+- The web app at `meters.alielhassan.com` was rebuilt against this database and deployed. Old site archive: `/opt/meters-web-staging/site.pre-restore-20261217.tgz`.
+- The API is exposed only at `https://meters.alielhassan.com/sb/(rest|auth|storage|realtime|functions)/v1` through the Traefik file `/data/coolify/proxy/dynamic/meters-api.yaml` (rate limited). Rollback: delete that file.
+- Persistent routing: Kong also joins the external `coolify` network, declared in `compose.private.yml`, so the route survives a proxy restart. The proxy no longer joins the stack's internal network. Backup: `compose.private.yml.pre-coolify-net-20261217`.
+
+## Edge functions (2026-12-17)
+- `functions` service added to `compose.private.yml` (`supabase/edge-runtime:v1.74.0`, 256 MB, JWT verification on, an `egress` network for Google's API). Code: `google-play-verify` and `_shared/google_play` from this branch, mounted read-only. Backups: `compose.private.yml.pre-functions-20261217`, `meters-api.yaml.pre-functions-20261217`.
+- Secrets file: `/opt/meters-private-sb/functions.secrets.env` (mode 600, empty). Add `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON=...` there, then `docker compose -f compose.private.yml up -d --no-deps functions`.
+- Checked: without an API key 401; with the public key and an empty body the function answers 400 `INVALID_ORGANIZATION_ID`, so requests reach the code. Auth health 200, site 200.
