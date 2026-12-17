@@ -2,8 +2,154 @@
 # Build Dashboard, Entry, and Admin Flutter web apps for GitHub Pages hosting.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DEPLOY_DIR="${WEB_DEPLOY_DIR:-$ROOT/web_deploy}"
+ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+DEPLOY_INPUT="${WEB_DEPLOY_DIR:-$ROOT/web_deploy}"
+OUTPUT_MARKER=".smart-meters-web-output"
+STAGING_DIR=""
+BACKUP_DIR=""
+
+fail() {
+  echo "Error: $*" >&2
+  exit 1
+}
+
+has_symlink_component() {
+  local path="$1"
+  local component
+  local current=""
+  local remaining="${path#/}"
+
+  while [[ -n "$remaining" ]]; do
+    component="${remaining%%/*}"
+    if [[ "$remaining" == */* ]]; then
+      remaining="${remaining#*/}"
+    else
+      remaining=""
+    fi
+    current="$current/$component"
+    if [[ -L "$current" ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+is_same_or_ancestor() {
+  local candidate="$1"
+  local protected="$2"
+  [[ "$candidate" == "$protected" || "$protected" == "$candidate/"* ]]
+}
+
+is_complete_portal() {
+  local portal="$1"
+  local slug
+
+  [[ -s "$portal/index.html" && ! -L "$portal/index.html" ]] || return 1
+  for slug in dashboard entry admin; do
+    [[ -s "$portal/$slug/index.html" && ! -L "$portal/$slug/index.html" ]] || return 1
+  done
+}
+
+is_empty_directory() {
+  local directory="$1"
+  local entries
+
+  entries="$(
+    shopt -s nullglob dotglob
+    local items=("$directory"/*)
+    printf '%s' "${#items[@]}"
+  )"
+  [[ "$entries" == "0" ]]
+}
+
+validate_deploy_destination() {
+  local caller_dir
+  local deploy_parent_input
+  local deploy_name
+  local protected
+  local home_dir=""
+
+  caller_dir="$(pwd -P)"
+  [[ -n "$DEPLOY_INPUT" ]] || fail "WEB_DEPLOY_DIR must name a dedicated output directory."
+  [[ "$DEPLOY_INPUT" != */ ]] || fail "WEB_DEPLOY_DIR must not be a filesystem root or end with '/'."
+
+  if [[ "$DEPLOY_INPUT" == /* ]]; then
+    DEPLOY_PATH="$DEPLOY_INPUT"
+  else
+    DEPLOY_PATH="$caller_dir/$DEPLOY_INPUT"
+  fi
+
+  case "$DEPLOY_PATH/" in
+    *"//"*|*"/./"*|*"/../"*)
+      fail "WEB_DEPLOY_DIR must be a normalized path without empty, '.' or '..' components."
+      ;;
+  esac
+
+  has_symlink_component "$DEPLOY_PATH" &&
+    fail "WEB_DEPLOY_DIR must not contain symlink components."
+
+  deploy_parent_input="${DEPLOY_PATH%/*}"
+  deploy_name="${DEPLOY_PATH##*/}"
+  [[ -n "$deploy_parent_input" ]] || deploy_parent_input="/"
+  [[ -n "$deploy_name" && "$deploy_name" != "." && "$deploy_name" != ".." ]] ||
+    fail "WEB_DEPLOY_DIR must name a dedicated output directory."
+  [[ -d "$deploy_parent_input" ]] || fail "WEB_DEPLOY_DIR parent must already exist."
+
+  DEPLOY_PARENT="$(cd "$deploy_parent_input" && pwd -P)"
+  DEPLOY_NAME="$deploy_name"
+  DEPLOY_DIR="$DEPLOY_PARENT/$DEPLOY_NAME"
+
+  if [[ -n "${HOME:-}" && -d "$HOME" ]]; then
+    home_dir="$(cd "$HOME" && pwd -P)"
+  fi
+  for protected in "/" "$ROOT" "$home_dir"; do
+    [[ -n "$protected" ]] || continue
+    if is_same_or_ancestor "$DEPLOY_DIR" "$protected"; then
+      fail "Refusing unsafe WEB_DEPLOY_DIR: $DEPLOY_DIR"
+    fi
+  done
+
+  if [[ -e "$DEPLOY_DIR" || -L "$DEPLOY_DIR" ]]; then
+    [[ -d "$DEPLOY_DIR" && ! -L "$DEPLOY_DIR" ]] ||
+      fail "WEB_DEPLOY_DIR must be a real directory, not a file or symlink."
+
+    if is_empty_directory "$DEPLOY_DIR"; then
+      return
+    fi
+    if [[ -f "$DEPLOY_DIR/$OUTPUT_MARKER" && ! -L "$DEPLOY_DIR/$OUTPUT_MARKER" ]] &&
+      [[ "$(cat "$DEPLOY_DIR/$OUTPUT_MARKER")" == "smart-meters-web-output-v1" ]]; then
+      return
+    fi
+    is_complete_portal "$DEPLOY_DIR" ||
+      fail "Existing WEB_DEPLOY_DIR is not an empty or recognized Smart Meters web output directory."
+  fi
+}
+
+cleanup_generated_dir() {
+  local path="$1"
+  [[ -n "$path" ]] || return 0
+  [[ "$path" == "$DEPLOY_PARENT/.${DEPLOY_NAME}.stage."* ||
+     "$path" == "$DEPLOY_PARENT/.${DEPLOY_NAME}.backup."* ]] || return 0
+  [[ -d "$path" && ! -L "$path" ]] || return 0
+  rm -rf -- "$path"
+}
+
+cleanup_work_dirs() {
+  cleanup_generated_dir "$STAGING_DIR" || true
+
+  if [[ -n "$BACKUP_DIR" && -d "$BACKUP_DIR" && ! -L "$BACKUP_DIR" ]]; then
+    if [[ -e "$BACKUP_DIR/previous" && ! -e "$DEPLOY_DIR" ]]; then
+      mv -- "$BACKUP_DIR/previous" "$DEPLOY_DIR" ||
+        echo "Error: could not restore the previous portal from $BACKUP_DIR/previous" >&2
+    fi
+    if [[ ! -e "$BACKUP_DIR/previous" || -e "$DEPLOY_DIR" ]]; then
+      cleanup_generated_dir "$BACKUP_DIR" || true
+    fi
+  fi
+}
+
+validate_deploy_destination
+trap cleanup_work_dirs EXIT
 
 SUPABASE_URL="${SUPABASE_URL:-}"
 SUPABASE_ANON_KEY="${SUPABASE_ANON_KEY:-}"
@@ -47,16 +193,18 @@ DART_DEFINES=(
   --dart-define=SUPABASE_URL="$SUPABASE_URL"
   --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
   --dart-define=APP_ENV="$APP_ENV"
+  --dart-define=SMART_METERS_PRODUCTION_PROJECT_REF="${SMART_METERS_PRODUCTION_PROJECT_REF:-}"
+  --dart-define=SMART_METERS_PRODUCTION_SUPABASE_URL="${SMART_METERS_PRODUCTION_SUPABASE_URL:-}"
   --dart-define=WEB_DASHBOARD_URL="$WEB_DASHBOARD_URL"
   --dart-define=WEB_ENTRY_URL="$WEB_ENTRY_URL"
   --dart-define=WEB_ADMIN_URL="$WEB_ADMIN_URL"
 )
 
-rm -rf "$DEPLOY_DIR"
-mkdir -p "$DEPLOY_DIR"
+STAGING_DIR="$(mktemp -d "$DEPLOY_PARENT/.${DEPLOY_NAME}.stage.XXXXXX")"
+printf '%s\n' 'smart-meters-web-output-v1' >"$STAGING_DIR/$OUTPUT_MARKER"
 
 if [[ -n "$PAGES_CNAME" ]]; then
-  printf '%s\n' "$PAGES_CNAME" >"$DEPLOY_DIR/CNAME"
+  printf '%s\n' "$PAGES_CNAME" >"$STAGING_DIR/CNAME"
   echo "CNAME: $PAGES_CNAME"
 fi
 
@@ -71,8 +219,8 @@ build_app() {
   flutter build web --release --no-wasm-dry-run \
     --base-href="${BASE_HREF}/${slug}/" \
     "${DART_DEFINES[@]}"
-  mkdir -p "$DEPLOY_DIR/$slug"
-  cp -R build/web/. "$DEPLOY_DIR/$slug/"
+  mkdir -p "$STAGING_DIR/$slug"
+  cp -R build/web/. "$STAGING_DIR/$slug/"
 }
 
 build_app dashboard_app dashboard "Smart Meters Dashboard"
@@ -86,9 +234,9 @@ if [[ -d "$PORTAL_DIR" ]]; then
   # Exclude binary downloads/ (APKs/zips) — they exceed GitHub Pages soft
   # limits. Android APKs are published via GitHub Releases instead.
   rsync -a --exclude 'dashboard' --exclude 'entry' --exclude 'admin' \
-    --exclude 'downloads' "$PORTAL_DIR/" "$DEPLOY_DIR/"
+    --exclude 'downloads' "$PORTAL_DIR/" "$STAGING_DIR/"
 else
-  cat >"$DEPLOY_DIR/index.html" <<EOF
+  cat >"$STAGING_DIR/index.html" <<EOF
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
@@ -118,6 +266,40 @@ else
 </html>
 EOF
 fi
+
+is_complete_portal "$STAGING_DIR" ||
+  fail "Staged portal is incomplete; root and all three app indexes are required."
+
+if [[ -n "$(find "$STAGING_DIR" -type l -print)" ]]; then
+  fail "Staged portal contains symlinks and will not be published."
+fi
+
+for slug in dashboard entry admin; do
+  grep -Fq "href=\"./$slug/\"" "$STAGING_DIR/index.html" ||
+    fail "Staged portal index is missing the $slug app link."
+  grep -Fq "<base href=\"${BASE_HREF}/${slug}/\">" "$STAGING_DIR/$slug/index.html" ||
+    fail "Staged $slug index has an invalid base href."
+done
+
+if [[ -n "$PAGES_CNAME" ]] &&
+   [[ ! -f "$STAGING_DIR/CNAME" || "$(cat "$STAGING_DIR/CNAME")" != "$PAGES_CNAME" ]]; then
+  fail "Staged portal CNAME is missing or invalid."
+fi
+
+BACKUP_DIR="$(mktemp -d "$DEPLOY_PARENT/.${DEPLOY_NAME}.backup.XXXXXX")"
+if [[ -e "$DEPLOY_DIR" ]]; then
+  mv -- "$DEPLOY_DIR" "$BACKUP_DIR/previous"
+fi
+
+if ! mv -- "$STAGING_DIR" "$DEPLOY_DIR"; then
+  if [[ -e "$BACKUP_DIR/previous" && ! -e "$DEPLOY_DIR" ]]; then
+    mv -- "$BACKUP_DIR/previous" "$DEPLOY_DIR" || true
+  fi
+  fail "Could not publish the staged web portal."
+fi
+STAGING_DIR=""
+cleanup_generated_dir "$BACKUP_DIR"
+BACKUP_DIR=""
 
 echo "Web bundle ready at: $DEPLOY_DIR"
 echo "Dashboard: $WEB_DASHBOARD_URL"

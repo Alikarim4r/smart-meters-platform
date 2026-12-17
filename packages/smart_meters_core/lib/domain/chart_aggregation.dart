@@ -10,6 +10,9 @@ import 'unit_conversion.dart';
 /// contribute 0 — excluded, never invented.
 double nonNegativeConsumption(dynamic value) {
   final parsed = _toDouble(value);
+  if (!parsed.isFinite) {
+    throw const FormatException('Chart consumption must be finite');
+  }
   return parsed < 0 ? 0 : parsed;
 }
 

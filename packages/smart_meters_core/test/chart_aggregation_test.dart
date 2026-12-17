@@ -247,6 +247,15 @@ void main() {
     expect(nonNegativeConsumption(3.5), 3.5);
   });
 
+  test('chart consumption rejects non-finite values rather than inventing data', () {
+    for (final value in ['NaN', 'Infinity', '-Infinity', double.nan, double.infinity, double.negativeInfinity]) {
+      expect(() => nonNegativeConsumption(value), throwsFormatException);
+    }
+    expect(nonNegativeConsumption(null), 0);
+    expect(nonNegativeConsumption(-1), 0);
+    expect(nonNegativeConsumption('3.5'), 3.5);
+  });
+
   test('aggregateCopTrend converts units and derives EER from COP', () {
     final range = chartPeriodRange(
       period: ChartPeriod.weekly,
@@ -346,7 +355,7 @@ void main() {
           'meter_id': meterId,
           'reading_date': date,
           'daily_consumption': consumption,
-          if (status != null) 'consumption_status': status,
+          'consumption_status': ?status,
           'meters': {
             'base_unit': baseUnit,
             'unit_code': unitCode,

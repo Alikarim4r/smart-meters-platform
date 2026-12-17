@@ -2,6 +2,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:smart_meters_core/smart_meters_core.dart';
 
 void main() {
+  test('meter reading JSON rejects non-finite values without changing finite readings', () {
+    final row = <String, dynamic>{'id': 'r', 'site_id': 's', 'meter_id': 'm', 'reading_date': '2026-11-28', 'entered_at': '2026-11-28T10:00:00Z', 'raw_value': 12.5, 'normalized_value': '25.0'};
+    expect(MeterReading.fromJson(row).normalizedValue, 25.0);
+    for (final field in ['raw_value', 'normalized_value']) {
+      for (final value in ['NaN', 'Infinity', '-Infinity', double.nan, double.infinity]) {
+        expect(() => MeterReading.fromJson({...row, field: value}), throwsFormatException);
+      }
+    }
+  });
   group('calculateMeterReadingConsumption', () {
     test('returns latest minus previous', () {
       expect(

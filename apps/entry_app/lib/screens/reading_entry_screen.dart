@@ -55,15 +55,15 @@ class _ReadingEntryScreenState extends ConsumerState<ReadingEntryScreen> {
   }
 
   ReadingEntryQuery get _query => ReadingEntryQuery(
-        siteId: widget.site.id,
-        organizationId: widget.site.organizationId,
-        meterId: widget.meter.id,
-        category: widget.category,
-        businessDate: widget.businessDate,
-        initialTodayReading: widget.initialStatus?.todayReading,
-        initialLastReading: widget.initialStatus?.lastReading,
-        initialLocalDraft: widget.initialStatus?.localDraft,
-      );
+    siteId: widget.site.id,
+    organizationId: widget.site.organizationId,
+    meterId: widget.meter.id,
+    category: widget.category,
+    businessDate: widget.businessDate,
+    initialTodayReading: widget.initialStatus?.todayReading,
+    initialLastReading: widget.initialStatus?.lastReading,
+    initialLocalDraft: widget.initialStatus?.localDraft,
+  );
 
   double? get _lastRawValue {
     final last = ref.read(readingEntryProvider(_query)).lastReading;
@@ -89,7 +89,10 @@ class _ReadingEntryScreenState extends ConsumerState<ReadingEntryScreen> {
     return value.toString();
   }
 
-  Future<bool> _confirmHighReadingIfNeeded(double rawValue, double? lastRaw) async {
+  Future<bool> _confirmHighReadingIfNeeded(
+    double rawValue,
+    double? lastRaw,
+  ) async {
     if (!shouldWarnHighReading(newReading: rawValue, lastRawValue: lastRaw)) {
       return true;
     }
@@ -145,11 +148,9 @@ class _ReadingEntryScreenState extends ConsumerState<ReadingEntryScreen> {
       return;
     }
 
-    final success =
-        await ref.read(readingEntryProvider(_query).notifier).saveReading(
-              rawValue: rawValue,
-              note: _noteController.text,
-            );
+    final success = await ref
+        .read(readingEntryProvider(_query).notifier)
+        .saveReading(rawValue: rawValue, note: _noteController.text);
 
     if (!mounted || !success) {
       return;
@@ -161,9 +162,11 @@ class _ReadingEntryScreenState extends ConsumerState<ReadingEntryScreen> {
         content: Text(
           entryState.savedLocally
               ? (s.isAr
-                  ? 'حُفظت القراءة محلياً. ستُزامن عند الاتصال.'
-                  : 'Reading saved locally. It will sync when online.')
-              : (s.isAr ? 'تم حفظ القراءة بنجاح' : 'Reading saved successfully'),
+                    ? 'حُفظت القراءة محلياً. ستُزامن عند الاتصال.'
+                    : 'Reading saved locally. It will sync when online.')
+              : (s.isAr
+                    ? 'تم حفظ القراءة بنجاح'
+                    : 'Reading saved successfully'),
         ),
       ),
     );
@@ -177,8 +180,7 @@ class _ReadingEntryScreenState extends ConsumerState<ReadingEntryScreen> {
       siteLocation: widget.site.location,
     );
 
-    final statuses =
-        await ref.read(metersWithStatusProvider(listQuery).future);
+    final statuses = await ref.read(metersWithStatusProvider(listQuery).future);
     final pending = statuses.where((s) => s.canEnterReading).toList();
 
     if (!mounted) {
@@ -220,8 +222,7 @@ class _ReadingEntryScreenState extends ConsumerState<ReadingEntryScreen> {
       businessDate: widget.businessDate,
       siteLocation: widget.site.location,
     );
-    final statuses =
-        await ref.read(metersWithStatusProvider(listQuery).future);
+    final statuses = await ref.read(metersWithStatusProvider(listQuery).future);
     return statuses.any(
       (s) => s.canEnterReading && s.meter.id != widget.meter.id,
     );
@@ -275,9 +276,9 @@ class _ReadingEntryScreenState extends ConsumerState<ReadingEntryScreen> {
       );
       if (picked == null) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(s.photoPickCancelled)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(s.photoPickCancelled)));
         return;
       }
 
@@ -304,21 +305,28 @@ class _ReadingEntryScreenState extends ConsumerState<ReadingEntryScreen> {
       );
     } on PlatformException catch (error) {
       if (!mounted) return;
-      final denied = error.code.contains('permission') ||
+      final denied =
+          error.code.contains('permission') ||
           error.code.contains('access_denied');
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             denied
-                ? 'فعّل صلاحية الكاميرا/الصور من إعدادات التطبيق ثم أعد المحاولة.'
-                : 'تعذّر فتح الكاميرا/المعرض: ${error.message ?? error.code}',
+                ? (s.isAr
+                      ? 'فعّل صلاحية الكاميرا/الصور من إعدادات التطبيق ثم أعد المحاولة.'
+                      : 'Enable camera or photo access in app settings, then try again.')
+                : s.photoPickFailed,
           ),
         ),
       );
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('تعذّر اختيار الصورة: $error')),
+        SnackBar(
+          content: Text(
+            EntryStrings(Localizations.localeOf(context)).photoPickFailed,
+          ),
+        ),
       );
     }
   }
@@ -345,7 +353,10 @@ class _ReadingEntryScreenState extends ConsumerState<ReadingEntryScreen> {
         ),
       ),
       body: entryState.isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? ListView(
+              padding: const EdgeInsets.all(16),
+              children: const [BrandSkeletonLedger(rows: 5)],
+            )
           : SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
               child: Form(
@@ -360,19 +371,20 @@ class _ReadingEntryScreenState extends ConsumerState<ReadingEntryScreen> {
                       location: widget.site.location,
                     ),
                     FutureBuilder<bool>(
-                      future: PlatformFeatureFlagRepository(
-                        Supabase.instance.client,
-                      ).isEnabled(
-                        organizationId: widget.site.organizationId,
-                        flagKey: PlatformFeatureFlags.unifiedIngestion,
-                        siteId: widget.site.id,
-                      ),
+                      future:
+                          PlatformFeatureFlagRepository(
+                            Supabase.instance.client,
+                          ).isEnabled(
+                            organizationId: widget.site.organizationId,
+                            flagKey: PlatformFeatureFlags.unifiedIngestion,
+                            siteId: widget.site.id,
+                          ),
                       builder: (context, snap) {
                         if (snap.data != true) {
                           return const SizedBox.shrink();
                         }
-                        final source = entryState.todayReading
-                                ?.effectiveReadingSource ??
+                        final source =
+                            entryState.todayReading?.effectiveReadingSource ??
                             'manual';
                         return Padding(
                           padding: const EdgeInsets.only(top: 8),
@@ -392,7 +404,8 @@ class _ReadingEntryScreenState extends ConsumerState<ReadingEntryScreen> {
                         future: _hasOtherPendingMeters(),
                         builder: (context, snapshot) {
                           final draft = entryState.localDraft;
-                          final storagePath = displayReading.imageStoragePath ??
+                          final storagePath =
+                              displayReading.imageStoragePath ??
                               draft?.remotePhotoPath;
                           return SubmittedReadingView(
                             reading: displayReading,
@@ -424,8 +437,10 @@ class _ReadingEntryScreenState extends ConsumerState<ReadingEntryScreen> {
                         isReadOnly: false,
                         isBusy:
                             entryState.isSaving || entryState.isAttachingPhoto,
-                        onCameraTap: () => _attachPhoto(ReadingPhotoSource.camera),
-                        onGalleryTap: () => _attachPhoto(ReadingPhotoSource.gallery),
+                        onCameraTap: () =>
+                            _attachPhoto(ReadingPhotoSource.camera),
+                        onGalleryTap: () =>
+                            _attachPhoto(ReadingPhotoSource.gallery),
                         onRemovePhoto: () => ref
                             .read(readingEntryProvider(_query).notifier)
                             .removePhoto(),
@@ -435,28 +450,44 @@ class _ReadingEntryScreenState extends ConsumerState<ReadingEntryScreen> {
                       ),
                       if (entryState.errorMessage != null) ...[
                         const SizedBox(height: 10),
-                        Text(
-                          entryState.errorMessage!,
-                          style: TextStyle(color: theme.colorScheme.error),
+                        Semantics(
+                          liveRegion: true,
+                          child: BrandStatusMark(
+                            label: s.isAr
+                                ? 'تعذّر حفظ القراءة. راجع القيمة والصورة ثم أعد المحاولة.'
+                                : 'Could not save the reading. Review the value and photo, then try again.',
+                            tone: BrandStatusTone.danger,
+                          ),
                         ),
                       ],
-                      const SizedBox(height: 16),
-                      FilledButton(
-                        onPressed: entryState.isSaving ? null : _save,
-                        style: FilledButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                        ),
-                        child: entryState.isSaving
-                            ? const SizedBox(
-                                height: 20,
-                                width: 20,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : Text(s.isAr ? 'حفظ القراءة' : 'Save reading'),
-                      ),
                     ],
                   ],
+                ),
+              ),
+            ),
+      bottomNavigationBar: entryState.isLoading || isReadOnly
+          ? null
+          : SafeArea(
+              top: false,
+              child: Material(
+                color: theme.colorScheme.surface,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      top: BorderSide(color: theme.colorScheme.outlineVariant),
+                    ),
+                  ),
+                  child: FilledButton.icon(
+                    onPressed: entryState.isSaving ? null : _save,
+                    icon: entryState.isSaving
+                        ? const SizedBox.square(
+                            dimension: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.save_outlined),
+                    label: Text(s.isAr ? 'حفظ القراءة' : 'Save reading'),
+                  ),
                 ),
               ),
             ),
@@ -467,18 +498,34 @@ class _ReadingEntryScreenState extends ConsumerState<ReadingEntryScreen> {
 class _LocalDraftBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final theme = Theme.of(context);
+    return Material(
+      color: theme.colorScheme.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(BrandRadius.control),
+      child: Container(
       margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.indigo.shade50,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.indigo.shade100),
+        borderRadius: BorderRadius.circular(BrandRadius.control),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
       ),
-      child: Text(
-        'You are editing a locally saved reading. Changes sync when online.',
-        style: TextStyle(color: Colors.indigo.shade900, fontSize: 13),
+      child: Row(
+        children: [
+          Icon(Icons.cloud_off_outlined, color: theme.colorScheme.primary),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              entryText(
+                context,
+                'You are editing a locally saved reading. Changes sync when online.',
+                'أنت تعدّل قراءة محفوظة محليًا. ستتم مزامنة التغييرات عند الاتصال.',
+              ),
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+        ],
       ),
+    ),
     );
   }
 }
@@ -498,77 +545,50 @@ class _InfoCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Card(
-      margin: EdgeInsets.zero,
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: Colors.grey.shade200),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              meter.nameEn,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 6),
-            _InfoRow(label: 'Code', value: meter.meterCode),
-            if (location != null && location!.trim().isNotEmpty)
-              _InfoRow(label: 'Location', value: location!),
-            _InfoRow(label: 'Unit', value: meter.unitDisplayLabel),
-            _InfoRow(
-              label: 'Today',
-              value: formatBusinessDateDisplay(businessDate),
-            ),
-            _InfoRow(
-              label: 'Last reading',
-              value: lastReading == null
-                  ? 'No previous reading'
-                  : '${lastReading!.rawValue} ${meter.unitDisplayLabel} '
-                      '(${formatBusinessDate(lastReading!.readingDate)})',
-            ),
-          ],
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final meterName = isAr && meter.nameAr.trim().isNotEmpty
+        ? meter.nameAr
+        : meter.nameEn;
+    return BrandContextStrip(
+      fields: [
+        BrandContextField(
+          label: entryText(context, 'Meter', 'العداد'),
+          value: meterName,
+          flex: 2,
+          maxLines: 2,
         ),
-      ),
-    );
-  }
-}
-
-class _InfoRow extends StatelessWidget {
-  const _InfoRow({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 96,
-            child: Text(
-              label,
-              style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
-            ),
+        BrandContextField(
+          label: entryText(context, 'Code', 'الرمز'),
+          value: meter.meterCode,
+          tabular: true,
+        ),
+        if (location != null && location!.trim().isNotEmpty)
+          BrandContextField(
+            label: entryText(context, 'Location', 'الموقع'),
+            value: location!,
+            maxLines: 2,
           ),
-          Expanded(
-            child: Text(
-              value,
-              style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
-            ),
-          ),
-        ],
-      ),
+        BrandContextField(
+          label: entryText(context, 'Unit', 'الوحدة'),
+          value: meter.unitDisplayLabel,
+        ),
+        BrandContextField(
+          label: entryText(context, 'Today', 'اليوم'),
+          value: EntryStrings(
+            Localizations.localeOf(context),
+          ).dateDisplay(businessDate),
+          tabular: true,
+        ),
+        BrandContextField(
+          label: entryText(context, 'Last reading', 'آخر قراءة'),
+          value: lastReading == null
+              ? (isAr ? 'لا توجد قراءة سابقة' : 'No previous reading')
+              : '${lastReading!.rawValue} ${meter.unitDisplayLabel} '
+                    '(${formatBusinessDate(lastReading!.readingDate)})',
+          maxLines: 2,
+          tabular: true,
+        ),
+      ],
     );
   }
 }

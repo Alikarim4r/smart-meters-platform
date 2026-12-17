@@ -35,44 +35,30 @@ abstract final class BrandChrome {
   static Color get textDarkMuted => _palette.textDarkMuted;
 
   static LinearGradient get iconWellGradient => LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [iconWellTop, iconWellBottom],
-      );
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [iconWellTop, iconWellBottom],
+  );
 
-  /// Light: nearly flat white with a faint wash.
-  /// Dark: solid panel fill matching KPI tiles (not translucent).
+  /// Quiet tonal panel. Product personality comes from controls and status,
+  /// not decorative gradients behind operational content.
   static LinearGradient cardWash({required bool isDark}) {
-    if (isDark) {
-      final flat = Color.alphaBlend(
-        accentSoft.withValues(alpha: 0.06),
-        surfaceDark,
-      );
-      return LinearGradient(colors: [flat, flat]);
-    }
-    final soft = Color.alphaBlend(
-      accentSoft.withValues(alpha: 0.07),
-      Colors.white,
-    );
-    return LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Colors.white, soft],
-    );
+    final flat = isDark
+        ? Color.alphaBlend(accentSoft.withValues(alpha: 0.035), surfaceDark)
+        : Color.alphaBlend(accentSoft.withValues(alpha: 0.035), Colors.white);
+    return LinearGradient(colors: [flat, flat]);
   }
 
   static Color border({required bool isDark, required ColorScheme scheme}) =>
-      isDark ? scheme.outline.withValues(alpha: 0.45) : borderLight;
+      isDark ? scheme.outline.withValues(alpha: 0.7) : borderLight;
 
   static Color titleColor({
     required bool isDark,
     required ColorScheme scheme,
-  }) =>
-      isDark ? scheme.onSurface : ink;
+  }) => isDark ? scheme.onSurface : ink;
 
   static Color mutedColor({
     required bool isDark,
     required ColorScheme scheme,
-  }) =>
-      isDark ? scheme.onSurface.withValues(alpha: 0.62) : inkMuted;
+  }) => isDark ? scheme.onSurface.withValues(alpha: 0.62) : inkMuted;
 }

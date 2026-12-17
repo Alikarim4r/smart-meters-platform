@@ -61,9 +61,10 @@ class MeterReading {
   }
 
   static double _toDouble(dynamic value) {
-    if (value is num) {
-      return value.toDouble();
+    final result = value is num ? value.toDouble() : double.parse(value as String);
+    if (!result.isFinite) {
+      throw const FormatException('Meter reading must be finite');
     }
-    return double.parse(value as String);
+    return result;
   }
 }

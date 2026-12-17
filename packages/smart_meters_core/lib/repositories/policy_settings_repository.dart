@@ -37,7 +37,7 @@ class PolicySettingsRepository {
           .eq('id', siteId)
           .single();
       final organizationId = site['organization_id'] as String;
-      return getOrganizationPolicySettings(organizationId);
+      return await getOrganizationPolicySettings(organizationId);
     } catch (_) {
       return PolicySettings.defaults('');
     }
